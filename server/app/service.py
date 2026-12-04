@@ -11,7 +11,7 @@ import re
 import shutil
 import tempfile
 import threading
-from typing import Any
+from typing import Any, Callable
 
 import fitz
 from sqlalchemy import select
@@ -42,6 +42,8 @@ class Store:
             os.makedirs(os.path.join(self.root, d), exist_ok=True)
         self._preview_cache: collections.OrderedDict[str, tuple[bytes, int]] = collections.OrderedDict()
         self._cache_lock = threading.Lock()
+        # Does the printer print colour? Set by the app to follow the live printer status.
+        self.color: Callable[[], bool] = lambda: False
 
     # ------------------------------------------------------------ files
 
@@ -108,8 +110,9 @@ class Store:
     # ------------------------------------------------------------ preview
 
     def preview(self, row: File, s: PrintSettings, sheet: int, width: int) -> tuple[bytes, int]:
+        color = self.color()
         key = hashlib.sha256(
-            json.dumps([row.id, row.size, s.model_dump(), sheet, width], sort_keys=True).encode()
+            json.dumps([row.id, row.size, s.model_dump(), sheet, width, color], sort_keys=True).encode()
         ).hexdigest()
         with self._cache_lock:
             hit = self._preview_cache.get(key)
@@ -117,10 +120,10 @@ class Store:
                 self._preview_cache.move_to_end(key)
                 return hit
         try:
-            res = render.render(row.path, row.kind, s, dpi=self.cfg.preview_dpi, only_sheet=sheet)
+            res = render.render(row.path, row.kind, s, dpi=self.cfg.preview_dpi, only_sheet=sheet, color=color)
         except RenderError as exc:
             raise AppError(422, "render_failed", str(exc))
-        png = render.pdf_page_png(res.pdf, 0, width, gray=True)
+        png = render.pdf_page_png(res.pdf, 0, width, gray=not color)
         out = (png, res.sheets)
         with self._cache_lock:
             self._preview_cache[key] = out
@@ -131,7 +134,7 @@ class Store:
     # ------------------------------------------------------------ export
 
     def export_pdf(self, row: File, s: PrintSettings) -> tuple[bytes, int]:
-        """The edited document in colour (what the editor shows, before it goes grey for the printer)."""
+        """The edited document in colour, whatever the printer can do."""
         try:
             res = render.render(row.path, row.kind, s, dpi=self.cfg.print_dpi, color=True)
         except RenderError as exc:
@@ -188,7 +191,7 @@ class Store:
     ) -> Job:
         if file is not None:
             try:
-                res = render.render(file.path, file.kind, s, dpi=self.cfg.print_dpi)
+                res = render.render(file.path, file.kind, s, dpi=self.cfg.print_dpi, color=self.color())
             except RenderError as exc:
                 raise AppError(422, "render_failed", str(exc))
             pdf, sheets = res.pdf, res.sheets

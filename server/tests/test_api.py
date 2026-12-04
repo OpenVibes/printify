@@ -358,3 +358,15 @@ def test_usb_presence(tmp_path):
     assert usb_present(str(tmp_path), "04a9", "2676")
     assert not usb_present(str(tmp_path), "04a9", "9999")
     assert usb_present(str(tmp_path), "", "")  # no ids configured: CUPS decides
+
+
+def test_web_app_is_served(app):
+    from app.main import find_web_dir
+    if not find_web_dir(app.app_.state.settings):
+        pytest.skip("web app not present")
+    r = app.get("/app", follow_redirects=False)
+    assert r.status_code in (301, 302, 307) and r.headers["location"] == "/app/"
+    r = app.get("/app/")
+    assert r.status_code == 200 and "<title>Printify</title>" in r.text
+    assert r.headers["cache-control"] == "no-cache"
+    assert app.get("/app/js/main.js").status_code == 200

@@ -1,5 +1,5 @@
 """Minimal IPP/1.1 client for CUPS (RFC 8010 encoding), enough for:
-Print-Job, Cancel-Job, Get-Job-Attributes, Get-Printer-Attributes."""
+Print-Job, Cancel-Job, Get-Job-Attributes, Get-Printer-Attributes, CUPS-Get-Default."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ OP_PRINT_JOB = 0x0002
 OP_CANCEL_JOB = 0x0008
 OP_GET_JOB_ATTRIBUTES = 0x0009
 OP_GET_PRINTER_ATTRIBUTES = 0x000B
+OP_CUPS_GET_DEFAULT = 0x4001
 
 TAG_OPERATION = 0x01
 TAG_JOB = 0x02
@@ -112,10 +113,25 @@ def decode(data: bytes) -> tuple[int, dict[str, list[dict[str, Any]]]]:
 class CupsClient:
     def __init__(self, base_url: str, printer: str, user: str, timeout: float = 20.0) -> None:
         self.base = base_url.rstrip("/")
-        self.printer = printer
         self.user = user
-        self.printer_uri = f"ipp://localhost/printers/{printer}"
         self.timeout = timeout
+        self.set_printer(printer)
+
+    def set_printer(self, printer: str) -> None:
+        self.printer = printer
+        self.printer_uri = f"ipp://localhost/printers/{printer}"
+
+    def default_printer(self) -> str | None:
+        """Name of the CUPS default destination, or None if there isn't one."""
+        body = encode(OP_CUPS_GET_DEFAULT, [(KEYWORD, "requested-attributes", ["printer-name"])])
+        try:
+            groups = self._post("/", body, timeout=5)
+        except IppError as exc:
+            if exc.status == 0x0406:  # client-error-not-found: no default set
+                return None
+            raise
+        name = (groups.get("printer") or [{}])[0].get("printer-name")
+        return str(name) if name else None
 
     def _post(self, path: str, body: bytes, timeout: float | None = None) -> dict[str, list[dict[str, Any]]]:
         try:
@@ -143,7 +159,7 @@ class CupsClient:
             (KEYWORD, "requested-attributes", [
                 "printer-state", "printer-state-reasons", "printer-state-message",
                 "printer-is-accepting-jobs", "queued-job-count", "printer-make-and-model",
-                "device-uri",
+                "device-uri", "printer-info", "color-supported", "sides-supported",
             ]),
         ])
         groups = self._post(f"/printers/{self.printer}", body, timeout=5)
@@ -154,7 +170,8 @@ class CupsClient:
         if copies > 1:
             job_attrs.append((KEYWORD, "multiple-document-handling", "separate-documents-collated-copies"))
         for k, v in options.items():
-            job_attrs.append((NAME, k, v))
+            # (tag, value) for typed IPP attributes; plain strings are driver (PPD) options.
+            job_attrs.append((v[0], k, v[1]) if isinstance(v, tuple) else (NAME, k, v))
         body = encode(OP_PRINT_JOB, [
             (URI, "printer-uri", self.printer_uri),
             (NAME, "requesting-user-name", self.user),

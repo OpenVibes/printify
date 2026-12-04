@@ -1,16 +1,18 @@
-"""Printer status (USB presence + CUPS queue state) and job submission."""
+"""Printer status (CUPS queue state, plus USB presence when USB ids are set) and job submission.
+Works with any printer that has a CUPS queue on the server."""
 
 from __future__ import annotations
 
 import glob
 import os
+import re
 import threading
 import time
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from app.config import Settings
-from app.ipp import JOB_STATES, PRINTER_STATES, CupsClient, IppError
+from app.ipp import ENUM, JOB_STATES, KEYWORD, PRINTER_STATES, CupsClient, IppError
 
 # CUPS reasons worth showing to a person (suffixes -error/-warning/-report are stripped).
 REASON_TEXT = {
@@ -21,8 +23,10 @@ REASON_TEXT = {
     "door-open": "Door is open",
     "toner-low": "Toner is low",
     "toner-empty": "Out of toner",
-    "marker-supply-low": "Toner is low",
-    "marker-supply-empty": "Out of toner",
+    "marker-supply-low": "Ink or toner is low",
+    "marker-supply-empty": "Out of ink or toner",
+    "marker-waste-almost-full": "Waste ink container is almost full",
+    "marker-waste-full": "Waste ink container is full",
     "offline": "Printer is offline",
     "connecting-to-device": "Connecting to printer",
     "paused": "Queue is paused",
@@ -43,6 +47,8 @@ class PrinterStatus:
     name: str = ""
     label: str = ""
     model: str = ""
+    color: bool = False  # can print in colour (previews are grey when it can't)
+    duplex: str = "none"  # two-sided printing: auto (the printer turns the page), manual (you do), none
     checked_at: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
@@ -50,8 +56,8 @@ class PrinterStatus:
 
 
 def usb_present(sysfs: str, vendor: str, product: str) -> bool:
-    """Is the printer plugged in? With no USB ids configured (a network printer, or not
-    the LBP2900) there's nothing to check, so the CUPS queue state decides alone."""
+    """Is the printer plugged in? With no USB ids configured (the usual case, and always for
+    network printers) there's nothing to check, so the CUPS queue state decides alone."""
     vendor, product = vendor.strip().lower(), product.strip().lower()
     if not vendor:
         return True
@@ -96,25 +102,48 @@ def _reasons(raw: Any) -> list[str]:
     return out
 
 
+OFFLINE_HINTS = re.compile(r"unplugged|turned off|not connected|offline|unreachable|not responding|waiting for printer", re.I)
+
+
+def setting_on(v: str) -> bool | None:
+    v = (v or "").strip().lower()
+    return True if v in ("1", "yes", "true", "on", "color", "colour") else False if v in ("0", "no", "false", "off", "mono") else None
+
+
 class Printer:
     """Real printer through CUPS."""
 
     def __init__(self, cfg: Settings) -> None:
         self.cfg = cfg
-        self.cups = CupsClient(cfg.cups_url, cfg.printer_name, cfg.cups_user)
+        self.cups = CupsClient(cfg.cups_url, cfg.printer_name.strip(), cfg.cups_user)
         self._lock = threading.Lock()
         self._status: PrinterStatus | None = None
+
+    def _resolve_queue(self) -> bool:
+        """With no PRINTER_NAME, follow the CUPS default printer (it may change)."""
+        if self.cfg.printer_name.strip():
+            return True
+        name = self.cups.default_printer()
+        if name:
+            self.cups.set_printer(name)
+        return bool(name)
 
     def refresh(self) -> PrinterStatus:
         cfg = self.cfg
         usb = usb_present(cfg.usb_sysfs, cfg.usb_vendor, cfg.usb_product)
-        base = dict(name=cfg.printer_name, label=cfg.printer_label, usb_connected=usb, checked_at=time.time())
+        base = dict(name=self.cups.printer, label=cfg.printer_label or self.cups.printer or "Printer",
+                    usb_connected=usb, checked_at=time.time())
         try:
+            if not self._resolve_queue():
+                return self._set(PrinterStatus(state="not_installed", online=False, message=(
+                    "No printer is set up on the server yet. Add one to CUPS and make it the default, "
+                    "or set PRINTER_NAME."), **base))
+            base["name"] = self.cups.printer
             a = self.cups.printer_attributes()
         except IppError as exc:
             if exc.status == 0x0406:  # client-error-not-found
                 st = PrinterStatus(state="not_installed", online=False,
-                                   message="The printer queue isn't set up on the server.", **base)
+                                   message=f"There's no printer called {self.cups.printer} in CUPS on the server.", **base)
             else:
                 st = PrinterStatus(state="error", online=False, message=f"Print service unavailable: {exc}", **base)
             return self._set(st)
@@ -123,11 +152,20 @@ class Printer:
         accepting = bool(a.get("printer-is-accepting-jobs", True))
         queued = int(a.get("queued-job-count") or 0)
         model = str(a.get("printer-make-and-model") or "")
+        info = str(a.get("printer-info") or "").strip()
+        base["label"] = cfg.printer_label or info or model or self.cups.printer
+        forced = setting_on(cfg.print_color)
+        color = forced if forced is not None else bool(a.get("color-supported", False))
+        sides = a.get("sides-supported") or []
+        sides = sides if isinstance(sides, list) else [sides]
+        duplex = "auto" if any(str(x).startswith("two-sided") for x in sides) else "manual" if cfg.manual_duplex_option else "none"
         problems = [REASON_TEXT.get(r, r.replace("-", " ").capitalize()) for r in reasons
                     if r not in ("offline", "connecting-to-device", "cups-waiting-for-job-completed")]
         cups_msg = str(a.get("printer-state-message") or "").strip()
-        common = dict(queue_state=qstate, reasons=reasons, accepting=accepting, queued_jobs=queued, model=model, **base)
-        if not usb:
+        common = dict(queue_state=qstate, reasons=reasons, accepting=accepting, queued_jobs=queued, model=model,
+                      color=color, duplex=duplex, **base)
+        unplugged = not usb or "offline" in reasons or (qstate == "stopped" and bool(OFFLINE_HINTS.search(cups_msg)))
+        if unplugged:
             st = PrinterStatus(state="offline", online=False,
                                message="Printer is off or unplugged. Jobs wait until it's back.", **common)
         elif qstate == "stopped" or not accepting:
@@ -154,12 +192,18 @@ class Printer:
             st = self.refresh()
         return st
 
-    def submit(self, pdf: bytes, title: str, copies: int, toner_save: bool, manual_duplex: bool, paper: str) -> int:
+    def submit(self, pdf: bytes, title: str, copies: int, toner_save: bool, two_sided: bool, paper: str) -> int:
         opts: dict[str, Any] = {"PageSize": paper}
         if toner_save:
-            opts["captTonerSave"] = "True"
-        if manual_duplex:
-            opts["captManualDuplex"] = "True"
+            opts["print-quality"] = (ENUM, 3)  # draft
+            if self.cfg.toner_save_option:
+                opts[self.cfg.toner_save_option] = "True"
+        if two_sided:
+            mode = self.status.duplex
+            if mode == "auto":
+                opts["sides"] = (KEYWORD, "two-sided-long-edge")
+            elif mode == "manual":
+                opts[self.cfg.manual_duplex_option] = "True"
         return self.cups.print_job(pdf, title, opts, copies)
 
     def job_state(self, cups_job_id: int) -> dict[str, Any]:
@@ -193,7 +237,9 @@ class FakePrinter(Printer):
             online=self.online,
             message=("Printing" if busy else "Ready") if self.online else "Printer is off or unplugged. Jobs wait until it's back.",
             usb_connected=self.online, queue_state="idle", accepting=True,
-            name=self.cfg.printer_name, label=self.cfg.printer_label + " (simulated)", checked_at=time.time(),
+            color=setting_on(self.cfg.print_color) is True, duplex="auto",
+            name=self.cfg.printer_name or "Simulated", label=(self.cfg.printer_label or "Printer") + " (simulated)",
+            checked_at=time.time(),
         )
         return self._set(st)
 

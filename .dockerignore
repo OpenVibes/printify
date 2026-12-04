@@ -1,0 +1,6 @@
+.git
+android
+site
+**/__pycache__
+**/.pytest_cache
+server/.env

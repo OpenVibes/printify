@@ -7,7 +7,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
 from app import api
@@ -20,6 +21,15 @@ from app.printer import make_printer
 from app.service import Store, Worker
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
+
+
+def find_web_dir(cfg: Settings) -> str | None:
+    """The web app: WEB_DIR, else web/ next to app/ (Docker), else the repo's web/ (running from source)."""
+    here = os.path.dirname(__file__)
+    for d in (cfg.web_dir, os.path.join(here, "..", "web"), os.path.join(here, "..", "..", "web")):
+        if d and os.path.isfile(os.path.join(d, "index.html")):
+            return os.path.normpath(d)
+    return None
 
 
 def create_app(cfg: Settings | None = None, start_worker: bool = True) -> FastAPI:
@@ -48,6 +58,7 @@ def create_app(cfg: Settings | None = None, start_worker: bool = True) -> FastAP
     app.state.printer = printer
     app.state.worker = worker
     app.state.store = Store(cfg)
+    app.state.store.color = lambda: printer.status.color
     app.state.throttle = LoginThrottle()
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
                        expose_headers=["X-Sheets"])
@@ -81,6 +92,22 @@ def create_app(cfg: Settings | None = None, start_worker: bool = True) -> FastAP
     @app.get("/icon.png", include_in_schema=False)
     def icon():
         return FileResponse(os.path.join(STATIC, "icon.png"), media_type="image/png")
+
+    # The web app (same origin as the API, so no CORS and the same sign-in works).
+    web = find_web_dir(cfg)
+    if web:
+        @app.get("/app", include_in_schema=False)
+        def app_redirect():
+            return RedirectResponse("/app/")
+
+        @app.middleware("http")
+        async def revalidate_web(request, call_next):
+            resp = await call_next(request)
+            if request.url.path.startswith("/app/"):
+                resp.headers["Cache-Control"] = "no-cache"  # always pick up a new version after deploys
+            return resp
+
+        app.mount("/app", StaticFiles(directory=web, html=True), name="web")
 
     return app
 

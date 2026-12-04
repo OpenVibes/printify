@@ -13,13 +13,6 @@ val keyProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
-val localProps = Properties().apply {
-    val f = rootProject.file("local.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
-}
-val defaultServer: String = (System.getenv("PRINTIFY_SERVER") ?: localProps.getProperty("printify.server") ?: "")
-    .trim().replace("\"", "")
-
 android {
     namespace = "com.openvibes.printify"
     compileSdk = 35
@@ -29,11 +22,8 @@ android {
         applicationId = "com.openvibes.printify"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
-        // Server the login screen starts with. Set PRINTIFY_SERVER, or printify.server in
-        // local.properties (not in git), e.g. http://100.x.y.z:8810. Blank = ask on first launch.
-        buildConfigField("String", "DEFAULT_SERVER", "\"$defaultServer\"")
+        versionCode = 4
+        versionName = "0.4.0"
     }
 
     signingConfigs {

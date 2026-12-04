@@ -1,9 +1,9 @@
 """Turns an uploaded PDF or image plus PrintSettings into a print-ready PDF.
 
 Vector PDF pages stay vector (crop, rotate, fit, N-up via show_pdf_page) unless an effect
-needs pixels (brightness, contrast, filters, invert, sharpen); then the page is rasterised
-in grayscale. Images always go through Pillow. The LBP2900 is monochrome, so all raster
-output is grayscale.
+needs pixels (brightness, contrast, filters, invert, sharpen); then the page is rasterised.
+Images always go through Pillow. Raster output is grayscale for black-and-white printers
+and colour for colour printers and for saving and exporting.
 """
 
 from __future__ import annotations
@@ -202,7 +202,7 @@ def load_image(path_or_bytes, color: bool = False) -> Image.Image:
 
 
 def apply_effects(img: Image.Image, s: PrintSettings) -> Image.Image:
-    # Prints are grayscale (L); exports keep colour (RGB) unless a filter is black and white.
+    # Grey (L) for black-and-white printers; colour (RGB) otherwise, unless a filter is black and white.
     if img.mode not in ("L", "RGB"):
         img = img.convert("RGB")
     if s.filter in ("document", "bw") and img.mode != "L":
@@ -339,7 +339,7 @@ def render(
     color: bool = False,
 ) -> RenderResult:
     """Build the print-ready PDF. With only_sheet (0-based), just that sheet is drawn.
-    color=True keeps colour (for saving/exporting); printing uses grayscale."""
+    color=True keeps colour (colour printers, saving and exporting); False makes rasters grey."""
     src = Source(path, kind, color)
     try:
         indices = parse_pages(s.pages, src.page_count)
@@ -617,9 +617,9 @@ def summarize_settings(s: PrintSettings) -> str:
     if s.filter != "none":
         parts.append(s.filter)
     if s.manual_duplex:
-        parts.append("2-sided (manual)")
+        parts.append("two-sided")
     if s.toner_save:
-        parts.append("toner save")
+        parts.append("draft")
     return ", ".join(parts)
 
 

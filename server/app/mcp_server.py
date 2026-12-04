@@ -23,7 +23,7 @@ from app.db import ACTIVE_STATUSES, File, Job, User
 from app.errors import AppError, error_response
 from app.render import Crop, PrintSettings
 
-INSTRUCTIONS = """Printify: the user's own printer server (a Canon LBP2900 mono laser printer, A4 by default).
+INSTRUCTIONS = """Printify: the user's own print server, in front of a printer they own (A4 by default).
 
 Typical flow:
 1. `printer_status` to see if the printer is online. Jobs sent while it's offline wait and print automatically when it's back.
@@ -32,8 +32,10 @@ Typical flow:
 4. `print_file` sends the job. Confirm with the user before printing many pages or copies.
 5. `list_jobs` / `get_job` to follow it; `cancel_job` to stop it; `reprint_job` to print a past job again.
 
-The printer is black and white only. Filters: "document" (clean scanned-paper look), "bw" (hard black/white),
-"photo" (auto contrast). Paper sizes: A4, A5, B5, Letter, Legal.
+`printer_status` also says what the printer can do: `color` (false = prints in shades of grey) and `duplex`
+(auto = prints both sides by itself, manual = the user turns the stack over, none = one side only).
+Filters: "document" (clean scanned-paper look), "bw" (hard black/white), "photo" (auto contrast).
+Paper sizes: A4, A5, B5, Letter, Legal.
 """
 
 _user: contextvars.ContextVar[User | None] = contextvars.ContextVar("printify_mcp_user", default=None)
@@ -54,7 +56,7 @@ class McpAuth:
 
         def _auth():
             with self.app.state.sessions() as db:
-                user, _tok = authenticate(db, header)
+                user, _tok = authenticate(db, header, open_access=self.app.state.settings.auth == "none")
                 db.expunge(user)
                 return user
 
@@ -118,7 +120,8 @@ def create_mcp(app: FastAPI) -> tuple[FastMCP, ASGIApp]:
             with app.state.sessions() as db:
                 st["my_active_jobs"] = len(db.scalars(
                     select(Job.id).where(Job.user_id == user.id, Job.status.in_(ACTIVE_STATUSES))).all())
-            return {k: st[k] for k in ("state", "online", "message", "label", "queued_jobs", "my_active_jobs")}
+            return {k: st[k] for k in ("state", "online", "message", "label", "model", "color", "duplex",
+                                       "queued_jobs", "my_active_jobs")}
         return await run(go)
 
     @mcp.tool()
@@ -250,7 +253,8 @@ def create_mcp(app: FastAPI) -> tuple[FastMCP, ASGIApp]:
     ) -> dict[str, Any]:
         """Print a file from the library. pages: '1-3,5' (empty = all). nup: pages per sheet.
         crop: fractions cut from each edge, e.g. {"left":0.1,"top":0,"right":0.1,"bottom":0}.
-        manual_duplex: printer asks to flip the stack for 2-sided. save: pin the job to the user's Saved list.
+        manual_duplex: print on both sides (see duplex in printer_status; ignored when it's none).
+        toner_save: lighter, draft-quality print. save: pin the job to the user's Saved list.
         If the printer is offline the job waits and prints when it comes back."""
         user = need_user()
         s = settings_from(copies=copies, pages=pages, paper=paper, orientation=orientation, fit=fit, nup=nup,

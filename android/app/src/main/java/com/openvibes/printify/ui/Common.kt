@@ -86,7 +86,7 @@ fun PrintifyTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
-/** Loads an authenticated image from the server, cached in memory. */
+/** Loads a picture from the server (or draws it on the phone), cached in memory. */
 @Composable
 fun RemoteImage(
     model: AppModel,
@@ -107,7 +107,7 @@ fun RemoteImage(
         if (!keepPrevious) bmp = null
         loading = true
         try {
-            val (b, h) = model.api.bitmap(path)
+            val (b, h) = model.store.bitmap(path)
             model.images.put(path, b)
             bmp = b
             failed = false

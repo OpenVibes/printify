@@ -34,7 +34,7 @@
 <main>
   <header>
     <img src="/icon.png" alt="">
-    <div><h1>Printify</h1><p class="tag">Your own print server. Send PDFs and photos to the printer from your phone or an AI assistant.</p></div>
+    <div><h1>Printify</h1><p class="tag">Print server. Edit, merge and print PDFs and photos from any device, or let an AI assistant print.</p></div>
   </header>
 
   <section class="card">
@@ -43,27 +43,39 @@
   </section>
 
   <section class="card">
+    <h2>Web app</h2>
+    <p style="margin:0">Works in the browser on phones, tablets and computers. Crop and adjust photos and PDFs, pick pages, merge files, draw on a whiteboard, and print here. Add it to your home screen to keep it handy.</p>
+    <a class="btn" href="/app/">Open the web app</a>
+  </section>
+
+  <section class="card">
     <h2>Android app</h2>
-    <p style="margin:0">Crop, adjust and print photos and PDFs, pick pages, merge files into one PDF, draw on a whiteboard, save as PDF or PNG, and print from any app through Share.</p>
+    <p style="margin:0">The same, plus printing from any app through Share.</p>
     <a class="btn" id="apk" href="/download/printify.apk">Download {{APK_NAME}}</a>
-    <p class="sub">After installing, sign in with this server's address: <code id="addr"></code></p>
+    <p class="sub">After installing, choose "A Printify server" and enter this address: <code id="addr"></code></p>
   </section>
 
   <section class="card">
     <h2>AI assistants (MCP)</h2>
-    <ol>
+    <ol id="steps">
       <li>In the app: Settings → AI access → Create key.</li>
       <li>Add the server to your assistant, for example Claude Code:</li>
     </ol>
     <pre id="mcp"></pre>
   </section>
-  <footer>Printify server {{VERSION}}</footer>
+  <footer>Printify server {{VERSION}} · <a href="https://github.com/OpenVibes/printify" style="color:inherit">github.com/OpenVibes/printify</a></footer>
 </main>
 <script>
   const base = location.origin;
   document.getElementById('addr').textContent = base;
-  document.getElementById('mcp').textContent =
-    `claude mcp add --transport http printify ${base}/mcp --header "Authorization: Bearer pfk_YOUR_KEY"`;
+  const mcp = document.getElementById('mcp');
+  mcp.textContent = `claude mcp add --transport http printify ${base}/mcp --header "Authorization: Bearer pfk_YOUR_KEY"`;
+  fetch('/api/v1/auth/config').then(r => r.json()).then(c => {
+    if (c.auth !== 'none') return;
+    // No sign-in on this server: no key either.
+    document.getElementById('steps').innerHTML = '<li>Add the server to your assistant, for example Claude Code:</li>';
+    mcp.textContent = `claude mcp add --transport http printify ${base}/mcp`;
+  }).catch(() => {});
   if (!'{{APK_NAME}}') { const a = document.getElementById('apk'); a.textContent = 'APK not uploaded yet'; a.classList.add('disabled'); }
   const labels = { online:'Printer ready', printing:'Printing', offline:'Printer offline', error:'Printer needs attention', not_installed:'Printer not set up' };
   async function poll() {
@@ -71,7 +83,8 @@
       const r = await fetch('/api/v1/health'); const j = await r.json();
       document.getElementById('state').textContent = labels[j.printer] || j.printer;
       document.getElementById('dot').className = 'dot ' + j.printer;
-      document.getElementById('detail').textContent = j.printer === 'offline' ? 'Turn it on or plug it in. Jobs wait and print when it comes back.' : '';
+      document.getElementById('detail').textContent = j.printer === 'offline' ? 'Turn it on or plug it in. Jobs wait and print when it comes back.'
+        : j.printer === 'not_installed' ? 'Add the printer to CUPS on this computer. See printers/ in the Printify repo.' : '';
     } catch (e) { document.getElementById('state').textContent = 'Server unreachable'; }
   }
   poll(); setInterval(poll, 5000);

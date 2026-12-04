@@ -20,6 +20,8 @@ dependencies = [
   "pillow-heif>=0.21.0",
   "numpy>=2.0.0",
   "mcp>=1.26.0,<2.0.0",
+  # 1.46.0 breaks FastAPI's telemetry hook (get_logger() signature); remove once fixed upstream.
+  "opentelemetry-api<1.46",
 ]
 
 [project.optional-dependencies]

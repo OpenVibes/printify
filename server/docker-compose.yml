@@ -2,7 +2,9 @@ name: printify
 
 services:
   api:
-    build: .
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
     image: printify-api
     restart: unless-stopped
     # Host networking: reaches CUPS on localhost:631. Keep port 8810 off the public internet

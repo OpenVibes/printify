@@ -68,7 +68,27 @@ def check_password_rules(password: str) -> None:
         raise AppError(400, "weak_password", "Password is too long.")
 
 
-def authenticate(db: Session, auth_header: str | None) -> tuple[User, Token]:
+OWNER_EMAIL = "owner@printify.local"
+
+
+def owner(db: Session) -> tuple[User, Token]:
+    """The one user of a server without sign-in: the first admin, made on first use if needed."""
+    user = db.scalar(select(User).where(User.is_admin.is_(True)).order_by(User.created_at)) or db.scalar(
+        select(User).where(User.email == OWNER_EMAIL))
+    if user is None:
+        user = User(email=OWNER_EMAIL, name="Printify", password_hash="!", is_admin=True)  # "!" never verifies
+        db.add(user)
+        db.commit()
+    return user, Token(id="open", user_id=user.id, kind="open", name="no sign-in", token_hash="", prefix="")
+
+
+def authenticate(db: Session, auth_header: str | None, open_access: bool = False) -> tuple[User, Token]:
+    """Who is calling. With open_access (AUTH=none) a request without a valid token is the owner."""
+    if open_access:
+        try:
+            return authenticate(db, auth_header) if auth_header else owner(db)
+        except AppError:
+            return owner(db)
     if not auth_header:
         raise AppError(401, "unauthorized", "Sign in first (missing token).")
     parts = auth_header.split(None, 1)

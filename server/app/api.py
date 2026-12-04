@@ -38,7 +38,7 @@ def get_db(request: Request) -> Iterator[Session]:
 
 
 def current(request: Request, db: Session = Depends(get_db)) -> tuple[User, Token]:
-    return authenticate(db, request.headers.get("Authorization"))
+    return authenticate(db, request.headers.get("Authorization"), open_access=request.app.state.settings.auth == "none")
 
 
 def current_user(auth: tuple[User, Token] = Depends(current)) -> User:
@@ -115,8 +115,11 @@ class LoginIn(BaseModel):
 
 @router.get("/auth/config")
 def auth_config(request: Request, db: Session = Depends(get_db)):
+    cfg = request.app.state.settings
     users = db.scalar(select(func.count()).select_from(User))
-    return {"registration_open": request.app.state.settings.allow_registration or users == 0, "has_users": users > 0}
+    return {"auth": "none" if cfg.auth == "none" else "accounts",
+            "registration_open": cfg.allow_registration or users == 0, "has_users": users > 0,
+            "version": cfg.app_version}
 
 
 @router.post("/auth/register")
@@ -177,6 +180,8 @@ class PasswordIn(BaseModel):
 @router.post("/auth/password")
 def change_password(body: PasswordIn, auth=Depends(current), db: Session = Depends(get_db)):
     user, tok = auth
+    if tok.kind == "open":
+        raise AppError(400, "no_accounts", "This server has no sign-in, so there's no password to change.")
     user = db.get(User, user.id)
     if not verify_password(user.password_hash, body.current_password):
         raise AppError(401, "bad_credentials", "Current password is wrong.")

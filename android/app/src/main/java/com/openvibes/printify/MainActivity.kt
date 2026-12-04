@@ -54,6 +54,7 @@ import com.openvibes.printify.ui.MergeScreen
 import com.openvibes.printify.ui.P
 import com.openvibes.printify.ui.PrintifyTheme
 import com.openvibes.printify.ui.SettingsScreen
+import com.openvibes.printify.ui.SetupScreen
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -121,7 +122,7 @@ private fun Root(model: AppModel) {
             }
         }
     }
-    LaunchedEffect(model.signedIn) { if (model.signedIn) model.refreshAll() }
+    LaunchedEffect(model.ready, model.mode) { if (model.ready) model.refreshAll() }
 
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(30)) { uris ->
@@ -148,9 +149,10 @@ private fun Root(model: AppModel) {
         forMerge = { mergePicker.launch(arrayOf("application/pdf", "image/*")) },
     )
 
-    if (!model.signedIn) {
+    if (!model.ready) {
         Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = P.Paper) { pad ->
-            LoginScreen(model, Modifier.padding(pad))
+            if (model.mode == null) SetupScreen(model, Modifier.padding(pad))
+            else LoginScreen(model, Modifier.padding(pad))
         }
         return
     }
@@ -166,10 +168,11 @@ private fun Root(model: AppModel) {
             snackbarHost = { if (overlay == null) SnackbarHost(snack) },
             bottomBar = {
                 NavigationBar(containerColor = P.Surface, tonalElevation = 0.dp) {
-                    val items = listOf(
+                    val items = listOfNotNull(
                         Triple(Tab.Home, "Home", Icons.Outlined.Home),
                         Triple(Tab.Library, "Library", Icons.Outlined.PhotoLibrary),
-                        Triple(Tab.Jobs, "Jobs", Icons.Outlined.Print),
+                        // Jobs are the server's queue; the phone's print dialog keeps its own.
+                        if (model.isDevice) null else Triple(Tab.Jobs, "Jobs", Icons.Outlined.Print),
                         Triple(Tab.Settings, "Settings", Icons.Outlined.Settings),
                     )
                     for ((t, label, icon) in items) {
@@ -186,7 +189,7 @@ private fun Root(model: AppModel) {
                 when (model.tab) {
                     Tab.Home -> HomeScreen(model, pickers)
                     Tab.Library -> LibraryScreen(model, pickers)
-                    Tab.Jobs -> JobsScreen(model)
+                    Tab.Jobs -> if (model.isDevice) HomeScreen(model, pickers) else JobsScreen(model)
                     Tab.Settings -> SettingsScreen(model)
                 }
             }

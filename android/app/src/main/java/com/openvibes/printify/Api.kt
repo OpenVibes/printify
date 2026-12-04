@@ -133,11 +133,16 @@ data class Job(
 data class PrinterStatus(
     val state: String, val online: Boolean, val message: String, val label: String,
     val queuedJobs: Int, val myActiveJobs: Int,
+    /** The printer prints colour. Older servers don't say: they drive a black-and-white printer. */
+    val color: Boolean = false,
+    /** "auto" (the printer turns the paper), "manual" (you turn the stack) or "none". */
+    val duplex: String = "manual",
 ) {
     companion object {
         fun from(o: JSONObject) = PrinterStatus(
             o.optString("state"), o.optBoolean("online"), o.optString("message"),
             o.optString("label", "Printer"), o.optInt("queued_jobs"), o.optInt("my_active_jobs"),
+            o.optBoolean("color", false), o.optString("duplex", "manual").ifBlank { "manual" },
         )
         val Unknown = PrinterStatus("unknown", false, "Checking…", "Printer", 0, 0)
         val Unreachable = PrinterStatus("unreachable", false, "Can't reach the Printify server", "Printer", 0, 0)
@@ -155,9 +160,28 @@ data class ApiKey(val id: String, val name: String, val prefix: String, val crea
 
 class Upload(val name: String, val mime: String, val open: () -> InputStream, val size: Long)
 
+/**
+ * Where files live and get rendered: the Printify server (Api) or this phone (DeviceStore).
+ * Pictures and exports are addressed by the server's paths (previewPath etc.), which DeviceStore reads too.
+ */
+interface FileStore {
+    suspend fun files(q: String = ""): List<PFile>
+    suspend fun file(id: String): PFile
+    suspend fun deleteFile(id: String)
+    suspend fun renameFile(id: String, name: String): PFile
+    suspend fun textDocument(title: String, text: String, fontSize: Float): PFile
+    suspend fun upload(items: List<Upload>, combine: Boolean, name: String = "", progress: (Float) -> Unit = {}): List<PFile>
+    suspend fun merge(fileIds: List<String>, name: String): PFile
+    suspend fun saveEdited(fileId: String, s: PrintSettings, name: String): PFile
+    /** A picture (thumb, page, preview) and its headers; previews carry x-sheets. */
+    suspend fun bitmap(path: String): Pair<Bitmap, Map<String, String>>
+    /** An export or download written to `out`. Returns headers (content-disposition, content-type, x-sheets). */
+    suspend fun downloadTo(path: String, out: java.io.File, progress: (Float) -> Unit = {}): Map<String, String>
+}
+
 // ------------------------------------------------------------------ client
 
-class Api(var baseUrl: String, var token: String?) {
+class Api(var baseUrl: String, var token: String?) : FileStore {
 
     private fun url(path: String) = baseUrl.trimEnd('/') + "/api/v1" + path
 
@@ -194,7 +218,7 @@ class Api(var baseUrl: String, var token: String?) {
         } catch (e: ApiException) {
             throw e
         } catch (e: IOException) {
-            throw ApiException(0, "network", "Can't reach the server. Is Tailscale on?")
+            throw ApiException(0, "network", "Can't reach the server. Check the address and your connection.")
         } finally {
             c.disconnect()
         }
@@ -210,7 +234,7 @@ class Api(var baseUrl: String, var token: String?) {
                     c.outputStream.use { it.write(body.toString().toByteArray()) }
                 } catch (e: IOException) {
                     c.disconnect()
-                    throw ApiException(0, "network", "Can't reach the server. Is Tailscale on?")
+                    throw ApiException(0, "network", "Can't reach the server. Check the address and your connection.")
                 }
             }
             exec(c) { JSONObject(it.inputStream.bufferedReader().readText().ifBlank { "{}" }) }
@@ -225,7 +249,7 @@ class Api(var baseUrl: String, var token: String?) {
         }
     }
 
-    suspend fun bitmap(path: String): Pair<Bitmap, Map<String, String>> {
+    override suspend fun bitmap(path: String): Pair<Bitmap, Map<String, String>> {
         val (data, headers) = bytes(path)
         val bmp = BitmapFactory.decodeByteArray(data, 0, data.size)
             ?: throw ApiException(0, "decode", "Couldn't show the image.")
@@ -253,14 +277,14 @@ class Api(var baseUrl: String, var token: String?) {
     suspend fun printer() = PrinterStatus.from(json("GET", "/printer", timeoutMs = 8_000))
 
     // files
-    suspend fun files(q: String = ""): List<PFile> {
+    override suspend fun files(q: String): List<PFile> {
         val o = json("GET", "/files?limit=300" + if (q.isBlank()) "" else "&q=" + URLEncoder.encode(q, "UTF-8"))
         return o.getJSONArray("files").map { PFile.from(it) }
     }
-    suspend fun file(id: String) = PFile.from(json("GET", "/files/$id"))
-    suspend fun deleteFile(id: String) { json("DELETE", "/files/$id") }
-    suspend fun renameFile(id: String, name: String) = PFile.from(json("PATCH", "/files/$id", JSONObject().put("name", name)))
-    suspend fun textDocument(title: String, text: String, fontSize: Float) =
+    override suspend fun file(id: String) = PFile.from(json("GET", "/files/$id"))
+    override suspend fun deleteFile(id: String) { json("DELETE", "/files/$id") }
+    override suspend fun renameFile(id: String, name: String) = PFile.from(json("PATCH", "/files/$id", JSONObject().put("name", name)))
+    override suspend fun textDocument(title: String, text: String, fontSize: Float) =
         PFile.from(json("POST", "/files/text", JSONObject().put("title", title).put("text", text).put("font_size", fontSize.toDouble())))
 
     fun previewPath(fileId: String, s: PrintSettings, sheet: Int, w: Int) =
@@ -275,7 +299,7 @@ class Api(var baseUrl: String, var token: String?) {
     fun jobPdfPath(jobId: String) = "/jobs/$jobId/output.pdf"
 
     /** Streams a GET into `out` (for big PDFs). Returns the response headers, lower-case. */
-    suspend fun downloadTo(path: String, out: java.io.File, progress: (Float) -> Unit = {}): Map<String, String> =
+    override suspend fun downloadTo(path: String, out: java.io.File, progress: (Float) -> Unit): Map<String, String> =
         withContext(Dispatchers.IO) {
             val c = open(path, "GET", 180_000)
             exec(c) { conn ->
@@ -299,13 +323,13 @@ class Api(var baseUrl: String, var token: String?) {
             }
         }
 
-    suspend fun saveEdited(fileId: String, s: PrintSettings, name: String) =
+    override suspend fun saveEdited(fileId: String, s: PrintSettings, name: String) =
         PFile.from(json("POST", "/files/$fileId/save-edited", JSONObject().put("settings", s.json()).put("name", name), timeoutMs = 180_000))
-    suspend fun merge(fileIds: List<String>, name: String) =
+    override suspend fun merge(fileIds: List<String>, name: String) =
         PFile.from(json("POST", "/files/merge", JSONObject().put("file_ids", JSONArray(fileIds)).put("name", name), timeoutMs = 180_000))
 
     /** Multipart upload with progress (0..1). combine=true turns several photos into one PDF. */
-    suspend fun upload(items: List<Upload>, combine: Boolean, name: String = "", progress: (Float) -> Unit = {}): List<PFile> =
+    override suspend fun upload(items: List<Upload>, combine: Boolean, name: String, progress: (Float) -> Unit): List<PFile> =
         withContext(Dispatchers.IO) {
             val boundary = "----printify" + UUID.randomUUID().toString().replace("-", "")
             val c = open("/files", "POST", 180_000)
@@ -341,7 +365,7 @@ class Api(var baseUrl: String, var token: String?) {
                 }
             } catch (e: IOException) {
                 c.disconnect()
-                throw ApiException(0, "network", "Upload failed. Is Tailscale on?")
+                throw ApiException(0, "network", "Upload failed. Check your connection.")
             } catch (e: SecurityException) {
                 c.disconnect()
                 throw ApiException(0, "no_access", "Printify wasn't allowed to read that file. Try sharing it again.")

@@ -161,7 +161,7 @@ fun EditorScreen(model: AppModel, o: Overlay.Editor) {
                 Text("$kind · $sheets sheet${if (sheets == 1) "" else "s"}",
                     color = P.Muted, fontSize = 12.sp)
             }
-            IconButton({ save = !save; model.say(if (save) "Will be kept in Saved jobs" else "Won't be saved") }) {
+            if (!model.isDevice) IconButton({ save = !save; model.say(if (save) "Will be kept in Saved jobs" else "Won't be saved") }) {
                 Icon(if (save) Icons.Outlined.Star else Icons.Outlined.StarBorder, "Save job", tint = if (save) P.Accent else P.Muted)
             }
         }
@@ -207,25 +207,33 @@ fun EditorScreen(model: AppModel, o: Overlay.Editor) {
         // ---------------------------------------------------------- controls
         Column(Modifier.fillMaxWidth().background(P.Surface)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Panel.entries.forEach { p -> Seg(p.label, panel == p, Modifier.weight(1f)) { panel = p } }
+                // Copies, two-sided and quality are chosen in Android's print dialog on this phone's printers.
+                Panel.entries.filter { it != Panel.Print || !model.isDevice }.forEach { p -> Seg(p.label, panel == p, Modifier.weight(1f)) { panel = p } }
             }
             Column(Modifier.fillMaxWidth().heightIn(max = if (file.pageCount > 1) 190.dp else 250.dp)
                 .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 when (panel) {
-                    Panel.Edit -> EditPanel(s, { s = it }, onCrop = { cropping = true })
+                    Panel.Edit -> EditPanel(s, { s = it }, onCrop = { cropping = true }, color = model.printsColor)
                     Panel.Layout -> LayoutPanel(s, { s = it }, file.pageCount)
-                    Panel.Print -> PrintPanel(s, { s = it }, title, { title = it }, save, { save = it })
+                    Panel.Print -> PrintPanel(s, { s = it }, title, { title = it }, save, { save = it }, model.printer.duplex)
                 }
                 Spacer(Modifier.height(10.dp))
             }
             Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp, 16.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Stepper(s.copies, { s = s.copy(copies = it) })
-                HSpace(10)
+                if (!model.isDevice) {
+                    Stepper(s.copies, { s = s.copy(copies = it) })
+                    HSpace(10)
+                }
                 SaveButton(model, file, s, sheets, enabled = previewError == null)
                 HSpace(10)
                 val st = model.printer
+                val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
                 Button(
                     onClick = {
+                        if (model.isDevice) {
+                            activity?.let { model.printOnDevice(it, file, s, title) }
+                            return@Button
+                        }
                         printing = true
                         scope.launch {
                             val j = model.print(file, s, title, save)
@@ -233,7 +241,7 @@ fun EditorScreen(model: AppModel, o: Overlay.Editor) {
                             if (j != null) { model.closeOverlay(); model.tab = Tab.Jobs }
                         }
                     },
-                    enabled = !printing && previewError == null,
+                    enabled = !printing && previewError == null && (!model.isDevice || model.busy == null),
                     modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = P.Accent),
                 ) {
@@ -242,12 +250,15 @@ fun EditorScreen(model: AppModel, o: Overlay.Editor) {
                         Icon(Icons.Outlined.Print, null)
                         HSpace(8)
                         val total = sheets * s.copies
-                        Text(if (st.online) "Print $total sheet${if (total == 1) "" else "s"}" else "Queue $total sheet${if (total == 1) "" else "s"}",
-                            fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(when {
+                            model.isDevice -> "Print…"
+                            st.online -> "Print $total sheet${if (total == 1) "" else "s"}"
+                            else -> "Queue $total sheet${if (total == 1) "" else "s"}"
+                        }, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
-            if (!model.printer.online) {
+            if (!model.isDevice && !model.printer.online) {
                 Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     StatusDot(model.printer.state, 8); HSpace(6)
                     Hint("${printerTitle(model.printer)}. The job will wait and print when it's back.")
@@ -312,7 +323,7 @@ private fun firstSelectedPage(spec: String, n: Int): Int {
 // ================================================================== panels
 
 @Composable
-private fun EditPanel(s: PrintSettings, set: (PrintSettings) -> Unit, onCrop: () -> Unit) {
+private fun EditPanel(s: PrintSettings, set: (PrintSettings) -> Unit, onCrop: () -> Unit, color: Boolean) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedButton(onCrop, shape = RoundedCornerShape(12.dp)) {
             Icon(Icons.Outlined.Crop, null, Modifier.size(18.dp)); HSpace(6); Text(if (s.crop.isEmpty) "Crop" else "Cropped")
@@ -335,7 +346,7 @@ private fun EditPanel(s: PrintSettings, set: (PrintSettings) -> Unit, onCrop: ()
         "document" -> "Cleans up phone photos of paper: white background, dark text, no shadows."
         "bw" -> "Pure black and white. Move Threshold to keep more or less ink."
         "photo" -> "Stretches contrast and sharpens for photos."
-        else -> "Prints as it is, in grayscale."
+        else -> if (color) "Prints as it is." else "Prints as it is, in grey."
     })
     Spacer(Modifier.height(8.dp))
     LabeledSlider("Brightness", s.brightness, -100..100) { set(s.copy(brightness = it)) }
@@ -369,13 +380,16 @@ private fun LayoutPanel(s: PrintSettings, set: (PrintSettings) -> Unit, pageCoun
 @Composable
 private fun PrintPanel(
     s: PrintSettings, set: (PrintSettings) -> Unit,
-    title: String, setTitle: (String) -> Unit, save: Boolean, setSave: (Boolean) -> Unit,
+    title: String, setTitle: (String) -> Unit, save: Boolean, setSave: (Boolean) -> Unit, duplex: String,
 ) {
     Label("Job name")
     OutlinedTextField(title, setTitle, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
     Spacer(Modifier.height(6.dp))
-    SwitchRow("Two-sided (manual)", "Prints the odd side first, then asks you to put the stack back in.", s.manualDuplex) { set(s.copy(manualDuplex = it)) }
-    SwitchRow("Toner save", "Lighter print that uses less toner. Good for drafts.", s.tonerSave) { set(s.copy(tonerSave = it)) }
+    when (duplex) {
+        "auto" -> SwitchRow("Two-sided", "Prints on both sides of the paper.", s.manualDuplex) { set(s.copy(manualDuplex = it)) }
+        "manual" -> SwitchRow("Two-sided (manual)", "Prints one side first, then you put the stack back in for the other.", s.manualDuplex) { set(s.copy(manualDuplex = it)) }
+    }
+    SwitchRow("Draft quality", "Lighter print that uses less ink or toner. Good for drafts.", s.tonerSave) { set(s.copy(tonerSave = it)) }
     SwitchRow("Keep in Saved jobs", "Reprint later in one tap.", save, setSave)
 }
 
@@ -459,7 +473,7 @@ private fun CropEditor(model: AppModel, path: String, initial: Crop, onCancel: (
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(path) {
         if (bmp == null) try {
-            val (b, _) = model.api.bitmap(path)
+            val (b, _) = model.store.bitmap(path)
             model.images.put(path, b)
             bmp = b
         } catch (e: ApiException) { error = e.message }

@@ -61,6 +61,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -115,101 +116,6 @@ import com.openvibes.printify.Pickers
 import com.openvibes.printify.Tab
 import kotlinx.coroutines.launch
 
-// ================================================================== login
-
-@Composable
-fun LoginScreen(model: AppModel, modifier: Modifier = Modifier) {
-    var register by remember { mutableStateOf(false) }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var server by remember { mutableStateOf(model.server) }
-    var showPw by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var editServer by remember { mutableStateOf(model.server.isBlank()) }
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(model.server) {
-        try {
-            val cfg = model.api.authConfig()
-            if (!cfg.optBoolean("has_users")) register = true
-        } catch (_: ApiException) {}
-    }
-
-    fun submit() {
-        if (busy) return
-        error = null
-        busy = true
-        scope.launch {
-            try {
-                model.changeServer(server)
-                model.signIn(email, password, register, name)
-            } catch (e: ApiException) {
-                error = e.message
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 28.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Spacer(Modifier.height(56.dp))
-        Logo(64)
-        Spacer(Modifier.height(20.dp))
-        Text("Printify", fontSize = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
-        Text("Print photos and PDFs on your own printer, from anywhere on your tailnet.", color = P.Muted, fontSize = 15.sp)
-        Spacer(Modifier.height(32.dp))
-        if (register) {
-            Field(name, { name = it }, "Your name")
-            Spacer(Modifier.height(12.dp))
-        }
-        Field(email, { email = it }, "Email", keyboard = KeyboardType.Email)
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            password, { password = it }, label = { Text("Password") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
-            visualTransformation = if (showPw) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            trailingIcon = {
-                IconButton({ showPw = !showPw }) {
-                    Icon(if (showPw) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, "Show password")
-                }
-            },
-            supportingText = if (register) ({ Text("At least 8 characters") }) else null,
-        )
-        error?.let {
-            Spacer(Modifier.height(10.dp))
-            Text(it, color = Color(0xFFC0392B), fontSize = 14.sp)
-        }
-        Spacer(Modifier.height(20.dp))
-        Button(
-            ::submit, enabled = !busy && email.isNotBlank() && password.isNotBlank() && server.isNotBlank(),
-            modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp),
-        ) { Text(if (busy) "Please wait…" else if (register) "Create account" else "Sign in", fontSize = 16.sp) }
-        TextButton({ register = !register; error = null }, Modifier.align(Alignment.CenterHorizontally)) {
-            Text(if (register) "I already have an account" else "Create an account", color = P.Ink)
-        }
-        Spacer(Modifier.height(24.dp))
-        if (editServer) {
-            Field(server, { server = it }, "Server address", keyboard = KeyboardType.Uri)
-            Hint("Your Printify server, e.g. ${BuildConfig.DEFAULT_SERVER.ifBlank { "http://100.x.y.z:8810" }}. " +
-                "Your phone has to reach it (Tailscale or the same network).", Modifier.padding(top = 6.dp))
-        } else {
-            Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable { editServer = true }.padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Hint("Server: ${server.removePrefix("http://").removePrefix("https://")}")
-                HSpace(6)
-                Icon(Icons.Outlined.Edit, "Change server", Modifier.size(15.dp), tint = P.Muted)
-            }
-        }
-        Spacer(Modifier.height(40.dp))
-    }
-}
-
 @Composable
 fun Logo(size: Int) {
     Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.26).dp)).background(P.Ink), contentAlignment = Alignment.Center) {
@@ -237,7 +143,8 @@ fun HomeScreen(model: AppModel, pickers: Pickers) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Hi${model.user?.name?.let { ", " + it.split(" ").first() } ?: ""}", fontSize = 28.sp,
+                    val first = model.user?.name?.takeIf { model.authMode != "none" && !model.isDevice }?.split(" ")?.firstOrNull()
+                    Text("Hi${first?.takeIf { it.isNotBlank() }?.let { ", $it" } ?: ""}", fontSize = 28.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
                     Hint("What are we printing today?")
                 }
@@ -289,7 +196,7 @@ fun HomeScreen(model: AppModel, pickers: Pickers) {
                     Column(Modifier.padding(20.dp)) {
                         Text("Nothing here yet", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                         Spacer(Modifier.height(4.dp))
-                        Hint("Pick a photo or PDF above, or use Share → Printify from any app. Scan turns a camera photo into a clean black-and-white page, Draw opens a whiteboard, and Merge joins PDFs and photos into one PDF. Everything can be printed, or saved to the phone as PDF or PNG.")
+                        Hint("Pick a photo or PDF above, or use Share → Printify from any app. Scan turns a camera photo into a clean page, Draw opens a whiteboard, and Merge joins PDFs and photos into one PDF. Everything can be printed, or saved to the phone as PDF or PNG.")
                     }
                 }
             }
@@ -299,6 +206,22 @@ fun HomeScreen(model: AppModel, pickers: Pickers) {
 
 @Composable
 fun PrinterCard(model: AppModel) {
+    if (model.isDevice) {
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(P.OkSoft), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Print, null, tint = P.Ok, modifier = Modifier.size(28.dp))
+                }
+                HSpace(14)
+                Column(Modifier.weight(1f)) {
+                    Text("This phone's printers", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                    Text("Print opens Android's print dialog, with every printer this phone can reach.",
+                        color = P.Muted, fontSize = 13.sp, lineHeight = 17.sp)
+                }
+            }
+        }
+        return
+    }
     val s = model.printer
     val (fg, bg) = statusColor(s.state)
     Card(Modifier.fillMaxWidth()) {
@@ -315,7 +238,7 @@ fun PrinterCard(model: AppModel) {
                 }
                 Text(
                     when (s.state) {
-                        "online" -> s.label
+                        "online", "printing" -> s.label
                         "offline" -> "Turn it on or plug it in. Jobs wait and print when it's back."
                         else -> s.message
                     },
@@ -595,7 +518,8 @@ fun SettingsScreen(model: AppModel) {
     var newKey by remember { mutableStateOf<String?>(null) }
     var makeKey by remember { mutableStateOf(false) }
     var changePw by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { model.guard { model.api.keys() }?.let { keys.clear(); keys.addAll(it) } }
+    val accounts = !model.isDevice && model.authMode != "none"
+    LaunchedEffect(accounts) { if (accounts) model.guard { model.api.keys() }?.let { keys.clear(); keys.addAll(it) } }
 
     fun copy(text: String, what: String) {
         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(what, text))
@@ -606,27 +530,73 @@ fun SettingsScreen(model: AppModel) {
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Settings", fontSize = 28.sp, fontWeight = FontWeight.Bold)
 
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) {
-                SectionTitle("Account")
-                Spacer(Modifier.height(8.dp))
-                Text(model.user?.name ?: "", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                Text(model.user?.email ?: "", color = P.Muted)
-                Spacer(Modifier.height(4.dp))
-                Hint("Server: ${model.server}")
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton({ changePw = true }, shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.Lock, null, Modifier.size(18.dp)); HSpace(6); Text("Password")
+        val changeSetup = @Composable {
+            OutlinedButton({ model.changeSetup() }, shape = RoundedCornerShape(12.dp)) {
+                Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(18.dp)); HSpace(6); Text("Change setup")
+            }
+        }
+        when {
+            model.isDevice -> Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp)) {
+                    SectionTitle("Printing")
+                    Spacer(Modifier.height(8.dp))
+                    Text("This phone's printers", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Hint("Print opens Android's print dialog. It lists the printers this phone can reach: most Wi-Fi printers " +
+                        "work through the built-in print service, and others need their maker's print plug-in from the Play Store. " +
+                        "Copies, two-sided printing and colour are chosen there. Your files stay on this phone.")
+                    Row(Modifier.fillMaxWidth().clickable { model.useDeviceColor(!model.deviceColor) }.padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Black-and-white printer", fontWeight = FontWeight.Medium)
+                            Hint("Show previews in grey, the way they will print.")
+                        }
+                        androidx.compose.material3.Switch(!model.deviceColor, { model.useDeviceColor(!it) },
+                            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = P.Accent))
                     }
-                    OutlinedButton({ model.signOut() }, shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.AutoMirrored.Outlined.Logout, null, Modifier.size(18.dp)); HSpace(6); Text("Sign out")
+                    var used by remember { mutableStateOf<Long?>(null) }
+                    LaunchedEffect(model.files) { used = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { model.device.usage() } }
+                    used?.let { Hint("Library uses ${sizeLabel(it)} of this phone's storage.") }
+                    Spacer(Modifier.height(12.dp))
+                    changeSetup()
+                }
+            }
+            !accounts -> Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp)) {
+                    SectionTitle("Server")
+                    Spacer(Modifier.height(8.dp))
+                    Text("No sign-in", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                    Hint("Server: ${model.server}")
+                    Spacer(Modifier.height(4.dp))
+                    Hint("This server has no accounts: everyone who can reach it shares one library.")
+                    Spacer(Modifier.height(12.dp))
+                    changeSetup()
+                }
+            }
+            else -> Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp)) {
+                    SectionTitle("Account")
+                    Spacer(Modifier.height(8.dp))
+                    Text(model.user?.name ?: "", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                    Text(model.user?.email ?: "", color = P.Muted)
+                    Spacer(Modifier.height(4.dp))
+                    Hint("Server: ${model.server}")
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton({ changePw = true }, shape = RoundedCornerShape(12.dp)) {
+                            Icon(Icons.Outlined.Lock, null, Modifier.size(18.dp)); HSpace(6); Text("Password")
+                        }
+                        OutlinedButton({ model.signOut() }, shape = RoundedCornerShape(12.dp)) {
+                            Icon(Icons.AutoMirrored.Outlined.Logout, null, Modifier.size(18.dp)); HSpace(6); Text("Sign out")
+                        }
                     }
+                    Spacer(Modifier.height(10.dp))
+                    changeSetup()
                 }
             }
         }
 
-        Card(Modifier.fillMaxWidth()) {
+        if (!model.isDevice) Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.AutoAwesome, null, tint = P.Accent)
@@ -634,14 +604,15 @@ fun SettingsScreen(model: AppModel) {
                     SectionTitle("AI access (MCP)", Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(8.dp))
-                Hint("Let an AI assistant like Claude print for you: it can check the printer, add files, preview and send jobs to your account. Create a key, then add the server to the assistant.")
+                Hint(if (accounts) "Let an AI assistant like Claude print for you: it can check the printer, add files, preview and send jobs to your account. Create a key, then add the server to the assistant."
+                else "Let an AI assistant like Claude print for you: it can check the printer, add files, preview and send jobs. This server has no sign-in, so the assistant needs only this address.")
                 Spacer(Modifier.height(12.dp))
                 val mcpUrl = model.server.trimEnd('/') + "/mcp"
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(P.Ink).clickable { copy(mcpUrl, "MCP address") }.padding(12.dp)) {
                     Text(mcpUrl, color = P.Paper, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
                 }
                 Spacer(Modifier.height(10.dp))
-                keys.forEach { k ->
+                if (accounts) keys.forEach { k ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Key, null, tint = P.Muted, modifier = Modifier.size(18.dp))
                         HSpace(10)
@@ -655,13 +626,13 @@ fun SettingsScreen(model: AppModel) {
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Button({ makeKey = true }, shape = RoundedCornerShape(12.dp)) {
+                if (accounts) Button({ makeKey = true }, shape = RoundedCornerShape(12.dp)) {
                     Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); HSpace(6); Text("Create key")
                 }
             }
         }
 
-        Card(Modifier.fillMaxWidth()) {
+        if (!model.isDevice) Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp)) {
                 SectionTitle("Printer")
                 Spacer(Modifier.height(8.dp))
@@ -670,7 +641,12 @@ fun SettingsScreen(model: AppModel) {
                     Text("${model.printer.label}: ${printerTitle(model.printer)}", fontWeight = FontWeight.Medium)
                 }
                 Spacer(Modifier.height(4.dp))
-                Hint("Black-and-white laser. Two-sided printing is manual: the printer prints one side, then you put the stack back in to print the other.")
+                val p = model.printer
+                Hint((if (p.color) "Prints in colour" else "Prints in black and white") + when (p.duplex) {
+                    "auto" -> ", two-sided by itself."
+                    "manual" -> ". Two-sided printing is manual: it prints one side, then you put the stack back in for the other."
+                    else -> ", one side only."
+                })
             }
         }
         Hint("Printify ${BuildConfig.VERSION_NAME}", Modifier.align(Alignment.CenterHorizontally))
