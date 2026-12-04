@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Printify</title>
+<link rel="icon" href="/icon.png">
+<style>
+  :root { --paper:#f6f3ec; --ink:#17140f; --muted:#6d665a; --line:#ddd6c8; --accent:#e8542f; --ok:#1f8a4c; --off:#9a9184; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:48px 24px 64px; }
+  header { display:flex; align-items:center; gap:14px; }
+  header img { width:56px; height:56px; border-radius:14px; }
+  h1 { font-size:34px; letter-spacing:-0.02em; margin:0; }
+  .tag { color:var(--muted); margin:2px 0 0; }
+  .card { background:#fffdf8; border:1px solid var(--line); border-radius:16px; padding:22px; margin-top:22px; }
+  .status { display:flex; align-items:center; gap:12px; font-weight:600; font-size:18px; }
+  .dot { width:12px; height:12px; border-radius:50%; background:var(--off); box-shadow:0 0 0 4px #9a918422; }
+  .dot.online { background:var(--ok); box-shadow:0 0 0 4px #1f8a4c22; }
+  .dot.printing { background:var(--accent); box-shadow:0 0 0 4px #e8542f22; animation:pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity:.45; } }
+  .sub { color:var(--muted); font-weight:400; font-size:14px; margin-top:4px; }
+  a.btn { display:inline-block; background:var(--ink); color:var(--paper); text-decoration:none; padding:12px 18px; border-radius:12px; font-weight:600; margin-top:12px; }
+  a.btn.disabled { background:var(--off); pointer-events:none; }
+  h2 { font-size:15px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:0 0 10px; }
+  code, pre { font-family:ui-monospace, "SF Mono", Menlo, monospace; font-size:13px; }
+  pre { background:var(--ink); color:#f6f3ec; padding:14px; border-radius:10px; overflow-x:auto; white-space:pre-wrap; word-break:break-all; }
+  ol { padding-left:20px; margin:0; } li { margin:4px 0; }
+  footer { color:var(--muted); font-size:13px; margin-top:28px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="/icon.png" alt="">
+    <div><h1>Printify</h1><p class="tag">Your own print server. Send PDFs and photos to the printer from your phone or an AI assistant.</p></div>
+  </header>
+
+  <section class="card">
+    <div class="status"><span class="dot" id="dot"></span><span id="state">Checking printer…</span></div>
+    <div class="sub" id="detail"></div>
+  </section>
+
+  <section class="card">
+    <h2>Android app</h2>
+    <p style="margin:0">Crop, adjust and print photos and PDFs, pick pages, merge files into one PDF, draw on a whiteboard, save as PDF or PNG, and print from any app through Share.</p>
+    <a class="btn" id="apk" href="/download/printify.apk">Download {{APK_NAME}}</a>
+    <p class="sub">After installing, sign in with this server's address: <code id="addr"></code></p>
+  </section>
+
+  <section class="card">
+    <h2>AI assistants (MCP)</h2>
+    <ol>
+      <li>In the app: Settings → AI access → Create key.</li>
+      <li>Add the server to your assistant, for example Claude Code:</li>
+    </ol>
+    <pre id="mcp"></pre>
+  </section>
+  <footer>Printify server {{VERSION}}</footer>
+</main>
+<script>
+  const base = location.origin;
+  document.getElementById('addr').textContent = base;
+  document.getElementById('mcp').textContent =
+    `claude mcp add --transport http printify ${base}/mcp --header "Authorization: Bearer pfk_YOUR_KEY"`;
+  if (!'{{APK_NAME}}') { const a = document.getElementById('apk'); a.textContent = 'APK not uploaded yet'; a.classList.add('disabled'); }
+  const labels = { online:'Printer ready', printing:'Printing', offline:'Printer offline', error:'Printer needs attention', not_installed:'Printer not set up' };
+  async function poll() {
+    try {
+      const r = await fetch('/api/v1/health'); const j = await r.json();
+      document.getElementById('state').textContent = labels[j.printer] || j.printer;
+      document.getElementById('dot').className = 'dot ' + j.printer;
+      document.getElementById('detail').textContent = j.printer === 'offline' ? 'Turn it on or plug it in. Jobs wait and print when it comes back.' : '';
+    } catch (e) { document.getElementById('state').textContent = 'Server unreachable'; }
+  }
+  poll(); setInterval(poll, 5000);
+</script>
+</body>
+</html>

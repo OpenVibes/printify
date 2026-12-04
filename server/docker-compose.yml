@@ -1,0 +1,21 @@
+name: printify
+
+services:
+  api:
+    build: .
+    image: printify-api
+    restart: unless-stopped
+    # Host networking: reaches CUPS on localhost:631. Keep port 8810 off the public internet
+    # (for example, allow it only on your Tailscale interface).
+    network_mode: host
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATA_DIR: /data
+      PORT: "8810"
+    volumes:
+      - printify_data:/data
+
+volumes:
+  printify_data:

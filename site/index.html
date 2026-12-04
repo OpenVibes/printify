@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Printify: your own print server and Android app</title>
+<meta name="description" content="Open-source print server for your own printer. Edit, crop and print photos and PDFs from your phone, merge them, save as PDF or PNG, draw on a whiteboard, and let an AI assistant print over MCP.">
+<meta property="og:title" content="Printify">
+<meta property="og:description" content="Your own print server and Android app. Edit, merge, save and print from your phone.">
+<meta property="og:image" content="assets/home.webp">
+<link rel="icon" href="assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --plastic: #e2e1dc;
+    --plastic-dark: #cfcdc6;
+    --sheet: #ffffff;
+    --toner: #161616;
+    --toner-grey: #77746e;
+    --accent: #e8542f;
+    --ready: #1f8a4c;
+    --slot: #2b2b2a;
+    --measure: 34rem;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--plastic); color: var(--toner);
+    font: 400 1.0625rem/1.6 "Archivo", system-ui, sans-serif; font-stretch: 100%;
+  }
+  img { max-width: 100%; display: block; }
+  h1, h2, h3 { text-wrap: balance; }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
+
+  /* ------------------------------------------------ top bar */
+  .top { display: flex; align-items: center; gap: 18px; padding: 22px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 700; font-stretch: 125%; font-size: 1.15rem; letter-spacing: -0.01em; }
+  .brand img { width: 34px; height: 34px; border-radius: 9px; }
+  .top nav { margin-left: auto; display: flex; gap: 22px; align-items: center; }
+  .top nav a { text-decoration: none; font-weight: 500; }
+  .top nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 650;
+    padding: 13px 20px; border-radius: 12px; background: var(--toner); color: var(--sheet); font-size: 1rem;
+  }
+  .btn.orange { background: var(--accent); }
+  .btn.plain { background: transparent; color: var(--toner); box-shadow: inset 0 0 0 1.5px var(--toner); }
+  .btn:hover { filter: brightness(1.08); }
+
+  /* ------------------------------------------------ hero: a sheet feeding out of the printer */
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 56px; align-items: start; padding: 26px 0 72px; }
+  .printer { position: relative; }
+  .slot {
+    position: relative; z-index: 2; height: 46px; border-radius: 14px 14px 8px 8px;
+    background: linear-gradient(#3a3a38, var(--slot)); box-shadow: 0 10px 0 -4px #1b1b1a, 0 18px 30px -12px #0006;
+    display: flex; align-items: center; padding: 0 18px; gap: 10px; color: #cfcdc6; font-size: .85rem;
+  }
+  .led { width: 10px; height: 10px; border-radius: 50%; background: var(--ready); box-shadow: 0 0 0 3px #1f8a4c33, 0 0 12px #2ecc7188; }
+  .slot .mouth { position: absolute; left: 6%; right: 6%; bottom: -3px; height: 8px; border-radius: 4px; background: #0d0d0d; }
+  .feed { overflow: hidden; margin: 0 6%; padding-bottom: 28px; }
+  .sheet {
+    background: var(--sheet); padding: 54px 52px 46px; min-height: 30rem;
+    box-shadow: 0 1px 0 #0000000d, 0 22px 40px -18px #0004;
+    animation: feed 1.9s cubic-bezier(.3,.7,.2,1) .25s both;
+  }
+  @keyframes feed { from { transform: translateY(-104%); } to { transform: translateY(0); } }
+  @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
+  h1 {
+    font-stretch: 125%; font-weight: 780; font-size: clamp(2.3rem, 5.2vw, 4.1rem); line-height: 1.02;
+    letter-spacing: -0.025em; margin: 0 0 22px; max-width: 13ch;
+  }
+  .lede { font-size: 1.2rem; line-height: 1.55; max-width: var(--measure); margin: 0 0 30px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+  .sheet .foot { margin-top: 44px; color: var(--toner-grey); font-size: .88rem; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+  .phone {
+    border-radius: 34px; padding: 9px; background: #1c1c1c; box-shadow: 0 30px 60px -28px #0007;
+  }
+  .phone img { border-radius: 26px; width: 100%; height: auto; aspect-ratio: 448/1000; background: #f6f3ec; }
+  .hero .phone { margin-top: 70px; }
+
+  /* ------------------------------------------------ tour */
+  .tour { padding: 40px 0 30px; }
+  .lead-in { font-stretch: 112%; font-weight: 700; font-size: clamp(1.7rem, 3vw, 2.3rem); letter-spacing: -0.015em; line-height: 1.15; margin: 0 0 12px; max-width: 22ch; }
+  .lead-in + p { max-width: var(--measure); margin: 0 0 56px; color: #3a3936; }
+  .feature { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 48px; align-items: center; padding: 34px 0; border-top: 1px solid var(--plastic-dark); }
+  .feature.flip { grid-template-columns: minmax(0, 1fr) 250px; }
+  .feature.flip .phone { order: 2; }
+  .feature h3 { font-stretch: 112%; font-weight: 700; font-size: 1.55rem; letter-spacing: -0.01em; margin: 0 0 10px; line-height: 1.2; }
+  .feature p { margin: 0 0 12px; max-width: var(--measure); }
+  .feature ul { margin: 0; padding-left: 1.1rem; max-width: var(--measure); }
+  .feature li { margin: 4px 0; }
+  .feature.wide { grid-template-columns: 440px minmax(0, 1fr); }
+  .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+  .feature > *, .hero > *, .ai .wrap > *, .steps > li { min-width: 0; }
+  .exports { margin-top: 18px; border-radius: 14px; overflow: hidden; max-width: 560px; }
+
+  /* ------------------------------------------------ AI */
+  .ai { background: var(--toner); color: #eceae4; margin-top: 40px; padding: 72px 0; }
+  .ai .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; align-items: center; }
+  .ai h2 { font-stretch: 112%; font-weight: 700; font-size: clamp(1.7rem, 3vw, 2.3rem); letter-spacing: -0.015em; line-height: 1.15; margin: 0 0 14px; color: #fff; }
+  .ai p { max-width: var(--measure); margin: 0 0 14px; }
+  pre, code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .9rem; }
+  pre { margin: 0; background: #262625; color: #f2f0ea; padding: 20px 22px; border-radius: 14px; overflow-x: auto; line-height: 1.6; }
+  .prompt { color: #9b9890; }
+  .said { color: #f6c27a; }
+
+  /* ------------------------------------------------ setup */
+  .setup { padding: 76px 0 40px; }
+  .setup h2 { font-stretch: 112%; font-weight: 700; font-size: clamp(1.7rem, 3vw, 2.3rem); letter-spacing: -0.015em; margin: 0 0 10px; }
+  .setup > .wrap > p { max-width: var(--measure); margin: 0 0 34px; }
+  .steps { list-style: none; counter-reset: step; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .steps li { counter-increment: step; background: var(--sheet); border-radius: 6px; padding: 26px 26px 24px; position: relative; }
+  .steps li::before {
+    content: counter(step); font-stretch: 125%; font-weight: 800; font-size: 2.4rem; line-height: 1; color: var(--plastic-dark);
+    display: block; margin-bottom: 10px;
+  }
+  .steps h3 { margin: 0 0 8px; font-size: 1.15rem; font-weight: 700; }
+  .steps p { margin: 0 0 12px; font-size: .98rem; }
+  .steps pre { font-size: .82rem; padding: 14px 16px; border-radius: 10px; background: var(--toner); }
+
+  footer { padding: 46px 0 60px; color: var(--toner-grey); font-size: .92rem; }
+  footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; justify-content: space-between; }
+
+  /* ------------------------------------------------ small screens */
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .hero .phone { margin: 0 auto; width: min(280px, 80%); }
+    .feature, .feature.flip, .feature.wide { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    .pair { max-width: 460px; }
+    .feature .phone, .feature.flip .phone { order: 0; width: min(260px, 78%); }
+    .ai .wrap { grid-template-columns: minmax(0, 1fr); }
+    .steps { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 560px) {
+    .wrap { padding: 0 18px; }
+    .top nav a.hide-sm { display: none; }
+    .sheet { padding: 34px 24px 30px; min-height: 0; }
+    .feed { margin: 0 3%; }
+    .slot .mouth { left: 3%; right: 3%; }
+    .lede { font-size: 1.08rem; }
+  }
+</style>
+</head>
+<body>
+<header class="wrap top">
+  <a class="brand" href="./"><img src="assets/icon.png" alt="">Printify</a>
+  <nav>
+    <a class="hide-sm" href="#features">Features</a>
+    <a class="hide-sm" href="#setup">Set up</a>
+    <a href="https://github.com/OpenVibes/printify">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="wrap hero">
+    <div class="printer">
+      <div class="slot" aria-hidden="true"><span class="led"></span>Ready to print<span class="mouth"></span></div>
+      <div class="feed">
+        <article class="sheet">
+          <h1>Print from your phone to your own printer.</h1>
+          <p class="lede">Printify turns a computer with a USB printer into a print server you own. The Android app edits photos and PDFs, merges them, saves them, and sends them to print from anywhere on your network. AI assistants can print too.</p>
+          <div class="actions">
+            <a class="btn orange" href="https://github.com/OpenVibes/printify/releases/latest">Download the Android app</a>
+            <a class="btn plain" href="#setup">Set up a server</a>
+          </div>
+          <div class="foot"><span>Free and open source, MIT licence</span><span>Made for the Canon LBP2900</span></div>
+        </article>
+      </div>
+    </div>
+    <div class="phone"><img src="assets/home.webp" alt="Printify home screen: printer ready, buttons for Photos, PDF, Scan, Text, Draw and Merge, and recent files" width="448" height="1000"></div>
+  </section>
+
+  <section class="wrap tour" id="features">
+    <h2 class="lead-in">One app for the paper side of your phone.</h2>
+    <p>It prints, but it is also a PDF merger, a scanner, a drawing board and a way to turn any of them into a PDF or PNG.</p>
+
+    <div class="feature">
+      <div class="phone"><img src="assets/editor.webp" alt="Editor showing a scanned shopping list with the Document filter applied" loading="lazy" width="448" height="1000"></div>
+      <div>
+        <h3>See exactly what will come out</h3>
+        <p>The preview is drawn by the same code that prints, so what you see is the sheet you get.</p>
+        <ul>
+          <li>Crop by dragging corners, rotate, and choose paper, orientation and size.</li>
+          <li>Document turns a phone photo of paper into a clean white page with dark text. Black and white, Photo, brightness, contrast and sharpen are there too.</li>
+          <li>Print 1, 2 or 4 pages on a sheet, set margins, copies, toner save and two-sided printing by hand.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="feature flip">
+      <div class="phone"><img src="assets/pages.webp" alt="Page strip under the preview with five pages, each with a tick" loading="lazy" width="448" height="1000"></div>
+      <div>
+        <h3>Choose the pages</h3>
+        <p>A strip of pages sits under the preview. Tap a page to skip it, or open the grid and pick all, none, odd or even. It works the same for a set of photos in one job.</p>
+      </div>
+    </div>
+
+    <div class="feature wide">
+      <div class="pair">
+        <div class="phone"><img src="assets/merge.webp" alt="Merge screen listing report.pdf, sunset.jpg and sea.jpg in order, with buttons to reorder" loading="lazy" width="448" height="1000"></div>
+        <div class="phone"><img src="assets/save.webp" alt="Save menu: Save as PDF, Save as PNG images, Share PDF, Share as images, Keep edited copy in Library, Download original" loading="lazy" width="448" height="1000"></div>
+      </div>
+      <div>
+        <h3>Merge, save and share</h3>
+        <p>Line up PDFs and photos from the library or the phone, put them in order, and get one PDF. Every photo becomes a page of its own.</p>
+        <p>Anything you have edited can be saved to the phone as a colour PDF or as one PNG per page, shared to another app, or kept as a new copy in your library. The PDF of any past print job can be downloaded too.</p>
+        <img class="exports" src="assets/exports.webp" alt="Four exported PNG pages: a blue photo, two report pages and an orange photo" loading="lazy">
+      </div>
+    </div>
+
+    <div class="feature flip">
+      <div class="phone"><img src="assets/draw.webp" alt="Whiteboard with a drawing of a house on grid paper" loading="lazy" width="448" height="1000"></div>
+      <div>
+        <h3>Draw, then print it</h3>
+        <p>A whiteboard with pen, marker, eraser, line, box and circle, four shades of ink and four widths, on blank, lined, grid or dot paper. Undo goes back as far as you like. The drawing is kept on the phone between visits, and prints sharp at 300 dpi or saves as a PNG.</p>
+      </div>
+    </div>
+
+    <div class="feature">
+      <div class="phone"><img src="assets/jobs.webp" alt="Jobs list with two printed jobs, each with a Print again button" loading="lazy" width="448" height="1000"></div>
+      <div>
+        <h3>A printer that tells you what it is doing</h3>
+        <p>The app shows when the printer is ready, printing or switched off. Jobs sent while it is off wait in the queue and print when it comes back.</p>
+        <p>Star a job to keep it for one-tap reprints, edit its settings and print again, or share from any app with Print with Printify.</p>
+      </div>
+    </div>
+
+    <div class="feature flip">
+      <div class="phone"><img src="assets/library.webp" alt="Library with two files selected and a Merge button" loading="lazy" width="448" height="1000"></div>
+      <div>
+        <h3>Your files stay on your server</h3>
+        <p>Each person signs in with an email and password and sees only their own files and jobs. Nothing goes to a cloud service: the server is a small Docker container on your own computer, and the app talks only to it.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="ai">
+    <div class="wrap">
+      <div>
+        <h2>Let an AI assistant print for you</h2>
+        <p>The server has an MCP endpoint. Create a key in the app under Settings, add the server to Claude Code or any other MCP client, and ask in plain words.</p>
+        <p>It can upload files or fetch them from a link, turn text into a document, merge files, preview a page, print with any of the app's settings, and follow or cancel jobs.</p>
+      </div>
+      <pre><span class="prompt">$</span> claude mcp add --transport http printify \
+    http://&lt;your-server&gt;:8810/mcp \
+    --header "Authorization: Bearer pfk_..."
+
+<span class="prompt">&gt;</span> <span class="said">Print this week's meal plan as a checklist,
+  two pages per sheet.</span></pre>
+    </div>
+  </section>
+
+  <section class="setup" id="setup">
+    <div class="wrap">
+      <h2>Set up your own</h2>
+      <p>You need a Linux computer with Docker and CUPS, a printer on USB, and an Android phone that can reach the computer, for example over Tailscale.</p>
+      <ol class="steps">
+        <li>
+          <h3>Install the printer driver</h3>
+          <p>The LBP2900 only speaks Canon's CAPT. These scripts build the open-source captdriver and add the printer to CUPS. Other printers that CUPS supports should work too; the README says what to change.</p>
+          <pre>driver/build-captdriver.sh
+sudo ~/.local/src/captdriver/install-lbp2900.sh</pre>
+        </li>
+        <li>
+          <h3>Start the server</h3>
+          <p>It runs in Docker on port 8810 and keeps its data in a volume. Keep the port off the public internet.</p>
+          <pre>cd server
+docker compose up -d --build</pre>
+        </li>
+        <li>
+          <h3>Install the app and sign in</h3>
+          <p>Get the APK from the releases page, or from your server's own page at port 8810. Enter the server address and create an account. The first account is the admin.</p>
+        </li>
+        <li>
+          <h3>Connect an AI assistant</h3>
+          <p>In the app, open Settings, then AI access, and create a key. The app shows the command to add the server to Claude Code.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Printify is free software under the MIT licence. The CAPT driver is captdriver, GPL-3.</span>
+    <a href="https://github.com/OpenVibes/printify">Source on GitHub</a>
+  </div>
+</footer>
+</body>
+</html>
