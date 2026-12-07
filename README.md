@@ -12,6 +12,10 @@ that runs on any phone, tablet or computer. Works with any printer, in the setup
 
 **Website:** https://openvibes.github.io/printify/ · **Web app:** https://openvibes.github.io/printify/web/ · **Android app:** [latest release](https://github.com/OpenVibes/printify/releases/latest)
 
+[![Printify in one minute: watch the film](site/assets/film-thumb.jpg)](https://openvibes.github.io/printify/#film)
+
+*Printify in one minute ([watch on the website](https://openvibes.github.io/printify/#film), or [download the MP4](site/assets/film.mp4)).*
+
 <p>
   <img src="site/assets/home.webp" width="200" alt="Home screen">
   <img src="site/assets/editor.webp" width="200" alt="Editor with the Document filter">

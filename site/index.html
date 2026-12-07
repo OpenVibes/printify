@@ -84,6 +84,11 @@
   .phone img { border-radius: 26px; width: 100%; height: auto; aspect-ratio: 448/1000; background: #f6f3ec; }
   .hero .phone { margin-top: 70px; }
 
+  /* ------------------------------------------------ film */
+  .film { margin-bottom: 56px; }
+  .film video { width: 100%; height: auto; aspect-ratio: 16 / 9; display: block; border-radius: 18px; background: var(--plastic-dark); box-shadow: 0 1px 0 #0000000d, 0 30px 60px -30px #0006; }
+  .film p { margin: 14px 2px 0; color: var(--toner-grey); font-size: .92rem; }
+
   /* ------------------------------------------------ tour */
   .tour { padding: 40px 0 30px; }
   .lead-in { font-stretch: 112%; font-weight: 700; font-size: clamp(1.7rem, 3vw, 2.3rem); letter-spacing: -0.015em; line-height: 1.15; margin: 0 0 12px; max-width: 22ch; }
@@ -158,6 +163,7 @@
 <header class="wrap top">
   <a class="brand" href="./"><img src="assets/icon.png" alt="">Printify</a>
   <nav>
+    <a class="hide-sm" href="#film">Film</a>
     <a class="hide-sm" href="#features">Features</a>
     <a class="hide-sm" href="#setup">Set up</a>
     <a href="web/">Web app</a>
@@ -182,6 +188,14 @@
       </div>
     </div>
     <div class="phone"><img src="assets/home.webp" alt="Printify home screen: printer ready, buttons for Photos, PDF, Scan, Text, Draw and Merge, and recent files" width="448" height="1000"></div>
+  </section>
+
+  <section class="wrap film" id="film">
+    <video controls playsinline preload="metadata" poster="assets/film-poster.jpg" width="1920" height="1080">
+      <source src="assets/film.mp4" type="video/mp4">
+      <a href="assets/film.mp4">Watch the one-minute film (MP4)</a>
+    </video>
+    <p>Printify in one minute: clean up a photo of a page, pick pages, merge, draw, and print on the device or through a server.</p>
   </section>
 
   <section class="wrap tour" id="features">
