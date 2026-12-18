@@ -10,11 +10,11 @@ that runs on any phone, tablet or computer. Works with any printer, in the setup
   and let AI assistants print over MCP. Sign-in is optional: turn accounts off for a server only you
   can reach.
 
-**Website:** https://openvibes.github.io/printify/ · **Web app:** https://openvibes.github.io/printify/web/ · **Android app:** [latest release](https://github.com/OpenVibes/printify/releases/latest)
+**Website:** https://printify.servewell.site/ · **Web app:** https://printify.servewell.site/web/ · **Android app:** [latest release](https://github.com/OpenVibes/printify/releases/latest)
 
-[![Printify in one minute: watch the film](site/assets/film-thumb.jpg)](https://openvibes.github.io/printify/#film)
+[![Printify in one minute: watch the film](site/assets/film-thumb.jpg)](https://printify.servewell.site/#film)
 
-*Printify in one minute ([watch on the website](https://openvibes.github.io/printify/#film), or [download the MP4](site/assets/film.mp4)).*
+*Printify in one minute ([watch on the website](https://printify.servewell.site/#film), or [download the MP4](site/assets/film.mp4)).*
 
 <p>
   <img src="site/assets/home.webp" width="200" alt="Home screen">
@@ -61,7 +61,7 @@ With a server        Android app ──┐
   printers". Printing goes through Android's print dialog, which lists the printers your phone has
   a print service for (most Wi-Fi printers work with the built-in Default Print Service or Mopria).
 - **iPhone, iPad, Mac, Windows, Linux, Chromebook:** open the
-  [web app](https://openvibes.github.io/printify/web/) and choose "This device's printers". To keep
+  [web app](https://printify.servewell.site/web/) and choose "This device's printers". To keep
   it on your home screen, use Add to Home Screen (Safari) or Install (Chrome, Edge). Printing opens
   the browser's print dialog: AirPrint on Apple devices, and the system printers elsewhere.
 
